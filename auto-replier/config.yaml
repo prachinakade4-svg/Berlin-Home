@@ -1,0 +1,51 @@
+# Auto-replier configuration
+# Secrets (TELEGRAM_BOT_TOKEN, WG_GESUCHT_EMAIL, etc.) come from .env — do not put them here.
+
+wg_gesucht:
+  # Search URLs to scrape for new listings.
+  # Add district filter: &stadtteile[]=<id> once you identify Bezirk IDs.
+  search_urls:
+    - name: "WG-Zimmer Berlin"
+      url: "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+    - name: "1-Zimmer Berlin"
+      url: "https://www.wg-gesucht.de/1-zimmer-wohnungen-in-Berlin.8.1.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+
+filters:
+  min_rent: 400
+  max_rent: 800
+  min_size_m2: 12
+  move_in_date: "2026-06-01"
+  # Allowed listing types
+  types:
+    - WG-Zimmer
+    - 1-Zimmer-Wohnung
+    - Zwischenmiete
+  # Bezirke — used for optional district filtering in description
+  districts:
+    - Mitte
+    - Kreuzberg
+    - Friedrichshain
+    - Prenzlauer Berg
+    - Neukölln
+    - Wedding
+    - Moabit
+  blacklist_keywords:
+    - "WBS"
+    - "Studenten only"
+    - "nur Frauen 25"
+    - "Tauschwohnung"
+    - "Nachmieter gesucht ab sofort"
+
+message:
+  template_path: "/messages/message_bilingual.txt"
+  # Whether to use Claude to personalise the opening line
+  use_claude_personalization: true  # also overridden by USE_CLAUDE_PERSONALIZATION env var
+
+limits:
+  max_messages_per_day: 30          # hard cap — also overridden by MAX_MESSAGES_PER_DAY env var
+  min_seconds_between_sends: 90     # looks human
+  max_listing_age_hours: 6          # skip listings older than this
+  captcha_pause_minutes: 60         # pause duration if CAPTCHA is detected
+  error_sleep_minutes: 10           # sleep after unexpected Playwright error
+
+db_path: "/data/seen.db"

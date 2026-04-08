@@ -1,0 +1,47 @@
+{
+  "pollIntervalMinutes": 3,
+  "maxListingAgeHours": 6,
+  "blacklist": [
+    "WBS",
+    "Studenten only",
+    "nur Frauen 25",
+    "Tauschwohnung",
+    "Nachmieter gesucht ab sofort"
+  ],
+  "districts": [
+    "Mitte",
+    "Kreuzberg",
+    "Friedrichshain",
+    "Prenzlauer Berg",
+    "Neukölln",
+    "Wedding",
+    "Moabit"
+  ],
+  "jobs": [
+    {
+      "name": "WG-Gesucht WG-Zimmer",
+      "provider": "wggesucht",
+      "url": "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+    },
+    {
+      "name": "WG-Gesucht 1-Zimmer",
+      "provider": "wggesucht",
+      "url": "https://www.wg-gesucht.de/1-zimmer-wohnungen-in-Berlin.8.1.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+    },
+    {
+      "name": "Kleinanzeigen Wohnungen Berlin",
+      "provider": "kleinanzeigen",
+      "url": "https://www.kleinanzeigen.de/s-wohnung-mieten/berlin/anzeige:angebote/preis::800/k0l3331r25"
+    },
+    {
+      "name": "ImmoScout24 Berlin",
+      "provider": "immoscout",
+      "url": "https://www.immoscout24.de/wohnung-mieten/berlin/karte?priceto=800&numberofrooms=1.0-2.0&livingspace=12.0-"
+    },
+    {
+      "name": "Immowelt Berlin",
+      "provider": "immowelt",
+      "url": "https://www.immowelt.de/suche/berlin/wohnungen/mieten?rooms=1-2&priceto=800&livingspace=12-"
+    }
+  ]
+}

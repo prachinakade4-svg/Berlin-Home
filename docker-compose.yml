@@ -1,0 +1,45 @@
+version: "3.9"
+
+networks:
+  wohnung:
+    driver: bridge
+
+volumes:
+  watcher-data:
+  replier-data:
+
+services:
+  watcher:
+    build:
+      context: ./watcher
+      dockerfile: Dockerfile
+    container_name: berlin-watcher
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - watcher-data:/data
+    networks:
+      - wohnung
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  auto-replier:
+    build:
+      context: ./auto-replier
+      dockerfile: Dockerfile
+    container_name: berlin-auto-replier
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - replier-data:/data
+      - ./messages:/messages:ro        # message templates (read-only)
+    networks:
+      - wohnung
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
