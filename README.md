@@ -1,167 +1,250 @@
-# Berlin Wohnung Bot
+# Wohnung Bot
 
-Automated Berlin apartment hunting: watches 4 German rental sites 24/7, sends Telegram alerts for new matches, and auto-applies to WG-Gesucht listings within ~60 seconds of them going live.
+Self-hosted apartment hunting bot for German cities. Scrapes 5 major rental platforms every 3 minutes and sends new listings straight to your Telegram — filtered by price, size, and distance from your chosen location.
 
-Berlin rentals get 50+ applicants in the first hour — this bot makes sure you're one of the first.
+German rentals get 50+ applicants in the first hour. This bot makes sure you're one of the first.
 
 ```
-[WG-Gesucht]  ──┐
-[Kleinanzeigen] ─┼──► Watcher (3 min) ───► Telegram alert
-[ImmoScout24]  ──┤
-[Immowelt]     ──┘
+WG-Gesucht ──┐
+Kleinanzeigen ─┼──► Watcher (every 3 min) ──► filter ──► Telegram alert
+ImmoScout24 ──┤       price · size · radius
+Immowelt ─────┤
+Immonet ──────┘
 
-[WG-Gesucht]  ───► Auto-replier (3 min) ──► Sends message ───► Telegram confirmation
-                                          └──► SQLite dedupe
+WG-Gesucht ───► Auto-replier ──► sends your message ──► Telegram confirmation
 ```
+
+**Supported cities:** Berlin · Munich · Hamburg · Cologne · Frankfurt · Stuttgart  
+**Supported listing types:** Apartments · WG rooms · Sublets (Untermiete) · Temporary (Zwischenmiete)
 
 ---
 
-## Quickstart
+## Requirements
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) — the only thing you need to install
+- A Telegram account
+- [Node.js v18+](https://nodejs.org) — only needed to run the setup wizard
+
+---
+
+## Quick Start
+
+### 1. Get the code
 
 ```bash
-git clone https://github.com/YOU/berlin-wohnung-bot.git
-cd berlin-wohnung-bot
-cp .env.example .env
-nano .env          # fill in your secrets — see .env.example for docs
-docker compose up -d
-docker compose logs -f
+git clone https://github.com/YOUR_USERNAME/wohnung-bot.git
+cd wohnung-bot
 ```
 
-Within 5 minutes you'll see Telegram alerts for real Berlin listings. The auto-replier starts in **dry-run mode** — it logs what it *would* send without touching any forms.
+> No Git? Download the ZIP from GitHub and extract it.
 
 ---
 
-## Architecture
+### 2. Create a Telegram bot
 
-### Watcher (`watcher/` — Node.js 20)
-
-Polls 4 sites every 3 minutes using `axios` + `cheerio`. For each new listing:
-- Checks against SQLite dedupe store
-- Filters by blacklist keywords
-- Skips listings older than 6 hours
-- Pushes a Telegram alert with title, price, size, district, and URL
-
-**Sites:** WG-Gesucht (WG-Zimmer + 1-Zimmer), Kleinanzeigen, ImmoScout24, Immowelt
-
-### Auto-replier (`auto-replier/` — Python 3.11 + Playwright)
-
-Polls WG-Gesucht search results every 3 minutes using headless Chromium:
-1. Logs in with your WG-Gesucht credentials
-2. Scrapes new listings → deduplicates via SQLite
-3. Opens each listing, checks blacklist keywords in description
-4. Optionally personalizes the opening line with Claude (`claude-sonnet-4-6`)
-5. Submits the contact form with your bilingual message
-6. Sends a Telegram confirmation
-
-**Guardrails baked in:**
-- Hard cap: 30 messages/day
-- Min 90 seconds between sends (looks human)
-- Listings older than 6 hours are skipped
-- CAPTCHA → Telegram alert + 1-hour pause
-- Playwright error → alert + 10-minute retry
+1. Open Telegram → search **@BotFather** → send `/newbot`
+2. Follow the prompts and copy the **bot token** (looks like `123456:ABCdef...`)
+3. Search for your new bot in Telegram and press **Start**
+4. Message **@userinfobot** — it replies with your **Chat ID**
 
 ---
 
-## Configuration
+### 3. Run the setup wizard
 
-### Filter criteria (`watcher/conf.json` + `auto-replier/config.yaml`)
+```bash
+node setup.js
+```
 
-| Field | Current value |
+The wizard walks you through:
+
+| Prompt | Example |
 |---|---|
-| City | Berlin |
-| Move-in | 1 June 2026 (±1 week) |
-| Rent (warm) | €400–€800 |
-| Min size | 12 m² |
-| Type | WG-Zimmer, 1-Zimmer, Zwischenmiete |
-| Districts | Mitte, Kreuzberg, Friedrichshain, Prenzlauer Berg, Neukölln, Wedding, Moabit |
-| Blacklist | WBS, Studenten only, nur Frauen 25, Tauschwohnung, Nachmieter gesucht ab sofort |
+| Telegram Bot Token | `123456:ABCdef...` |
+| Telegram Chat ID | `987654321` |
+| City | `1` (Berlin) |
+| Search center | press Enter for city's main station |
+| Search radius | `3` km |
+| Min / max rent | `500` / `1000` €/month |
+| Min size | `12` m² |
+| Rooms | `1` – `2` |
+| Blacklist keywords | press Enter for sensible defaults |
 
-To update filter URLs, edit the `url` fields in `watcher/conf.json` and `auto-replier/config.yaml`, then `docker compose restart`.
-
-### Message template (`messages/message_bilingual.txt`)
-
-The bot sends this verbatim. `[PHONE_PLACEHOLDER]` is replaced at runtime with `PHONE_NUMBER` from `.env`.
-
-If `USE_CLAUDE_PERSONALIZATION=true`, Claude rewrites only the **opening greeting line** to reference one specific detail from the listing. The rest of the message is unchanged.
+It writes `.env` and `watcher/conf.json` automatically.
 
 ---
 
-## How to update
+### 4. Start the bot
 
-**Filter criteria:**
-```bash
-nano watcher/conf.json            # update search URLs
-nano auto-replier/config.yaml     # update filters and blacklist
-docker compose restart
+**Windows:**
+```powershell
+docker-compose up -d --build
 ```
 
-**Message:**
+**Mac / Linux:**
 ```bash
-nano messages/message_bilingual.txt
-docker compose restart auto-replier
-```
-
-**View logs:**
-```bash
-docker compose logs -f              # both services
-docker compose logs -f auto-replier # just auto-replier
-docker compose logs -f watcher      # just watcher
-```
-
-**Stop / restart:**
-```bash
-docker compose down         # stop
-docker compose up -d        # start
-docker compose restart      # restart all
-docker compose restart auto-replier   # restart just auto-replier
+docker compose up -d --build
 ```
 
 ---
 
-## Manual test plan (before going live)
+### 5. Verify it's working
 
-1. **Run `DRY_RUN=true` for 24 hours** — default in `.env.example`
-2. Verify Telegram alerts arrive from the watcher (🏠 messages)
-3. Verify auto-replier logs `[DRY-RUN] Would send to:` lines
-4. Inspect 5 of those logged messages by hand — check title, URL, district
-5. If Claude personalization is on, verify the opening line sounds natural
-6. Flip to live: edit `.env` → `DRY_RUN=false` → `docker compose restart auto-replier`
-
-**Tests:**
 ```bash
-cd auto-replier
-pip install pytest
-python -m pytest tests/test_dedupe.py -v
+docker-compose logs -f watcher
+```
+
+On first start you'll see a **silent catchup pass** — all current listings are recorded but no notifications are sent. This prevents a flood of hundreds of old ads on startup. Notifications begin from the second poll (~3 minutes later).
+
+```
+[watcher] Poll cycle starting (catchup — no notifications)
+[watcher][WG-Gesucht WG-Zimmer] Found 24 listings
+...
+[watcher] Catchup done — notifications enabled from next cycle
+[watcher] Poll cycle starting — 2024-...
+[watcher] Notified: 1-Zimmer in Mitte, 650€
 ```
 
 ---
 
-## Deployment
+## Manual Setup (no Node.js needed)
 
-See [deploy/README.md](deploy/README.md) for full step-by-step instructions.
+### 1. Create `.env` in the project root
 
-**TL;DR:**
-1. Create Hetzner CX22 VPS (~€4/month, Ubuntu 24.04)
-2. SSH in: `REPO_URL=... bash <(curl -fsSL .../deploy/hetzner-setup.sh)`
-3. Fill `.env`, watch logs for 24 h, flip `DRY_RUN=false`
+```
+TELEGRAM_BOT_TOKEN=123456:ABCdef...
+TELEGRAM_CHAT_ID=987654321
+```
+
+### 2. Edit `watcher/conf.json`
+
+```json
+{
+  "pollIntervalMinutes": 3,
+  "center": { "lat": 52.5251, "lng": 13.3694 },
+  "radiusKm": 3,
+  "blacklist": ["WBS", "Tauschwohnung", "Gewerbe"],
+  "jobs": [
+    {
+      "name": "WG-Gesucht WG-Zimmer",
+      "provider": "wggesucht",
+      "url": "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?noDeact=1&min_rent=500&rent_range=500%3B1000&min_size=12"
+    }
+  ]
+}
+```
+
+### 3. Start
+
+```
+docker-compose up -d --build
+```
 
 ---
 
-## Cost
+## Configuration Reference
 
-| Item | Cost |
+### `watcher/conf.json`
+
+| Key | Type | Description |
+|---|---|---|
+| `pollIntervalMinutes` | number | How often to check for new listings (default: `3`) |
+| `center.lat` / `center.lng` | number | Your target location coordinates |
+| `radiusKm` | number | Max distance from center — listings further away are skipped |
+| `blacklist` | string[] | Listings containing any of these words are ignored |
+| `jobs` | array | One entry per platform/search URL |
+
+### Job object
+
+| Key | Description |
 |---|---|
-| Hetzner CX22 VPS | ~€4/month |
-| Claude API (personalization) | ~€1–2/month at 30 msg/day |
-| **Total** | **~€5–6/month** |
+| `name` | Shown in Telegram messages |
+| `provider` | `wggesucht` · `immoscout` · `kleinanzeigen` · `immowelt` · `immonet` |
+| `url` | Search URL from the platform — set your filters on the site, copy the URL |
+
+### How to get a custom search URL
+
+1. Go to the platform (e.g. immobilienscout24.de)
+2. Set your filters using their search UI (city, price, size, rooms)
+3. Copy the URL from the browser address bar
+4. Paste it as the `url` value in the job
+
+> After running the wizard, open each URL from `conf.json` in your browser to confirm results appear before starting the bot.
 
 ---
 
-## ⚠️ Legal note
+## How filtering works
 
-WG-Gesucht's Terms of Service prohibit automated messaging. This bot uses a **dedicated account** (not your main one), keeps message volume conservative (30/day max), and adds human-like delays (90s+ between sends). You accept the risk of account suspension. The watcher (read-only scraping) is lower risk but technically still against ToS on some sites.
+Each listing goes through these checks before a notification is sent:
 
-**Use at your own risk. Don't be a spammer. Review the dry-run output before going live.**
+1. **Already seen?** → skipped (stored in a local SQLite database that survives restarts)
+2. **Blacklisted?** → skipped if title or description contains a blacklist keyword
+3. **Within radius?** → skipped if the listing's district is known and further than `radiusKm` from `center`
+4. **Catchup mode?** → silently skipped on the first poll after startup (prevents flood)
+
+> The radius check works best when the platform returns a specific neighborhood name. If only the city name is returned, the listing passes through — the URL-level price/size filters are the primary guard in that case.
+
+---
+
+## Auto-replier (optional)
+
+The `auto-replier` service automatically sends your message to WG-Gesucht listings using headless Chromium. It runs in **dry-run mode by default** — it logs what it would send without touching any forms.
+
+**Before enabling:**
+1. Watch the dry-run logs for 24 hours: `docker-compose logs -f auto-replier`
+2. Check the logged listings look correct
+3. Edit `.env` → set `DRY_RUN=false` → `docker-compose restart auto-replier`
+
+**Built-in guardrails:**
+- Max 30 messages/day
+- Min 90 seconds between sends (human-like pacing)
+- CAPTCHA detected → Telegram alert + 1-hour pause
+- Optional Claude AI personalization of the opening line
+
+**Configure your message:** edit `messages/message_bilingual.txt`
+
+---
+
+## Managing the bot
+
+| Task | Command |
+|---|---|
+| Start | `docker-compose up -d --build` |
+| Stop | `docker-compose down` |
+| View live logs | `docker-compose logs -f watcher` |
+| Restart after config change | `docker-compose restart watcher` |
+| Restart auto-replier | `docker-compose restart auto-replier` |
+
+### Updating search filters
+
+Edit `watcher/conf.json` (or re-run `node setup.js`), then:
+```bash
+docker-compose restart watcher
+```
+
+---
+
+## Project structure
+
+```
+wohnung-bot/
+├── setup.js                  ← Setup wizard
+├── docker-compose.yml
+├── .env                      ← Your secrets (created by setup.js)
+├── watcher/
+│   ├── index.js              ← Polling loop + filtering
+│   ├── conf.json             ← Search config (created by setup.js)
+│   ├── dedupe.js             ← Seen-listing tracker (SQLite)
+│   ├── telegram.js           ← Telegram sender
+│   └── scrapers/
+│       ├── wggesucht.js
+│       ├── immoscout.js
+│       ├── kleinanzeigen.js
+│       ├── immowelt.js
+│       └── immonet.js
+├── auto-replier/             ← Auto-apply to WG-Gesucht (optional)
+└── messages/
+    └── message_bilingual.txt ← Your application message template
+```
 
 ---
 
@@ -169,9 +252,31 @@ WG-Gesucht's Terms of Service prohibit automated messaging. This bot uses a **de
 
 | Problem | Fix |
 |---|---|
-| No Telegram alerts | Verify `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; make sure you've started a conversation with the bot |
-| "Login failed" | Wrong WG-Gesucht credentials or account not verified — check email inbox |
-| CAPTCHA alerts | Normal occasionally — bot auto-pauses 1 h. If constant, slow poll interval |
-| 0 listings found | Site changed HTML structure — update CSS selectors in `watcher/scrapers/` |
-| `ModuleNotFoundError` | Run `pip install -r requirements.txt` and `playwright install chromium` |
-| Docker build fails | Check Docker version: `docker compose version` — needs Compose v2 |
+| No Telegram notifications | Check token and chat ID in `.env`; make sure you pressed Start on your bot |
+| Got flooded with notifications on startup | Already fixed — catchup mode handles this on restart |
+| 0 listings found by a scraper | Open the job URL in your browser to check it returns results; the site may have changed its HTML |
+| "Login failed" in auto-replier | Wrong WG-Gesucht credentials or unverified account |
+| CAPTCHA alerts from auto-replier | Normal occasionally — bot auto-pauses 1 h |
+| Docker build fails | Run `docker-compose version` — needs Compose v2+ |
+
+---
+
+## Cost
+
+Running on a small VPS (e.g. Hetzner CX22, ~€4/month):
+
+| Item | Cost |
+|---|---|
+| Server | ~€4/month |
+| Claude API (auto-replier personalization, optional) | ~€1–2/month |
+| **Total** | **~€5–6/month** |
+
+The bot itself is free. You only pay for the server.
+
+---
+
+## Legal note
+
+Web scraping and automated messaging may conflict with the platforms' Terms of Service. The auto-replier uses a dedicated account (not your main one), keeps volume conservative (30 messages/day max), and adds human-like delays. The watcher is read-only and lower risk.
+
+**Use responsibly. Review dry-run output before going live.**

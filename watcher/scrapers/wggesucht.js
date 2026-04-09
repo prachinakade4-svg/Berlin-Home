@@ -1,6 +1,5 @@
 /**
- * WG-Gesucht scraper
- * Parses the public search results page (no login required for listing discovery).
+ * WG-Gesucht scraper — uses JSON-LD schema embedded in the page for reliable parsing.
  */
 const axios = require("axios");
 const cheerio = require("cheerio");
@@ -16,62 +15,86 @@ async function scrape(url) {
   const resp = await axios.get(url, { headers: HEADERS, timeout: 15_000 });
   const $ = cheerio.load(resp.data);
   const listings = [];
+  const seen = new Set();
 
-  // WG-Gesucht renders listing cards with class "wgg_card" or inside list items
-  $(".wgg_card, .offer_list_item").each((_, el) => {
+  // ── Strategy 1: JSON-LD schema (most reliable) ──────────────────────────
+  $('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      const data = JSON.parse($(el).html());
+      const items = data["@graph"] || (Array.isArray(data) ? data : [data]);
+      for (const item of items) {
+        const itemUrl = item.url || "";
+        const idMatch = itemUrl.match(/\.(\d{5,})\.html/);
+        if (!idMatch) continue;
+        const id = idMatch[1];
+        if (seen.has(id)) continue;
+        seen.add(id);
+        listings.push({
+          id,
+          url: itemUrl,
+          title: item.name || item.description || `WG-Zimmer Berlin #${id}`,
+          price: item.offers?.price ? parseFloat(item.offers.price) : null,
+          size: null,
+          district: item.address?.addressLocality || "Berlin",
+          publishedAt: item.datePosted ? new Date(item.datePosted).toISOString() : new Date().toISOString(),
+          description: item.description || "",
+        });
+      }
+    } catch (_) {}
+  });
+
+  // ── Strategy 2: HTML cards with data-id ─────────────────────────────────
+  $('[data-id]').each((_, el) => {
     const card = $(el);
+    const id = card.attr("data-id");
+    if (!id || seen.has(id)) return;
 
-    // Extract listing ID from data attribute or link href
-    const link = card.find("a[href*='/wg-zimmer'], a[href*='/1-zimmer'], a[href*='/zimmer-'], a[href*='/wohnungen-']").first();
+    // Find the listing link
+    const link = card.find(`a[href*="${id}"]`).first();
     const href = link.attr("href") || "";
-    const idMatch = href.match(/\.(\d+)\.html/);
-    if (!idMatch) return;
+    if (!href) return;
 
-    const id = idMatch[1];
     const fullUrl = href.startsWith("http") ? href : `https://www.wg-gesucht.de${href}`;
 
-    const title = card.find(".headline-list-view, h3, .list-details-panel-title").first().text().trim();
-    const priceText = card.find(".col-xs-3, .detail-size-price-desc, [class*='price']").first().text().trim();
+    // Title from heading or link text
+    const titleEl = card.find("h3, .headline-list-view, .truncate_title, .list-details-panel-title").first();
+    const title = titleEl.text().trim() || link.attr("title") || `WG-Zimmer Berlin #${id}`;
+
+    // Price
+    const priceText = card.find(".col-xs-3.text-right, .detail-size-price-desc, [class*='price']").first().text();
     const price = parsePrice(priceText);
-    const sizeText = card.find("[class*='detail-size'], .list-details-size").first().text().trim();
+
+    // Size
+    const sizeText = card.find("[class*='detail-size'], .list-details-size, .col-xs-3").first().text();
     const size = parseSize(sizeText);
-    const district = card.find(".list-details-panel-address, .col-xs-11 .list-unstyled li").first().text().trim();
 
-    // Published date — WG-Gesucht shows relative times like "vor 5 Min."
-    const dateText = card.find(".col-xs-1, [class*='date'], .noprint").last().text().trim();
-    const publishedAt = parseRelativeDate(dateText);
+    // District
+    const addrText = card.find(".list-details-panel-address, .col-xs-11 .truncate, .card_image_header").first().text().trim();
 
-    if (id) {
-      listings.push({ id, url: fullUrl, title, price, size, district, publishedAt, description: "" });
-    }
+    seen.add(id);
+    listings.push({
+      id,
+      url: fullUrl,
+      title,
+      price,
+      size,
+      district: addrText || "Berlin",
+      publishedAt: new Date().toISOString(),
+      description: "",
+    });
   });
 
   return listings;
 }
 
 function parsePrice(text) {
-  const m = text.match(/(\d[\d.,]*)\s*€/);
-  return m ? parseFloat(m[1].replace(",", ".")) : null;
+  const m = (text || "").match(/([\d.,]+)\s*€/);
+  return m ? parseFloat(m[1].replace(".", "").replace(",", ".")) : null;
 }
 
 function parseSize(text) {
-  const m = text.match(/(\d+)\s*m²/);
+  const m = (text || "").match(/(\d+)\s*m²/);
   return m ? parseInt(m[1]) : null;
-}
-
-function parseRelativeDate(text) {
-  const now = Date.now();
-  if (/vor\s+(\d+)\s+Min/i.test(text)) {
-    const mins = parseInt(text.match(/(\d+)/)[1]);
-    return new Date(now - mins * 60_000).toISOString();
-  }
-  if (/vor\s+(\d+)\s+Std/i.test(text)) {
-    const hrs = parseInt(text.match(/(\d+)/)[1]);
-    return new Date(now - hrs * 3_600_000).toISOString();
-  }
-  if (/heute/i.test(text)) return new Date(now).toISOString();
-  // Fallback — treat as fresh so it's not skipped
-  return new Date(now).toISOString();
 }
 
 module.exports = { scrape };

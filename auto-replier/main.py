@@ -32,6 +32,7 @@ from src.scraper import scrape_listings, scrape_listing_detail, login, CaptchaEx
 from src.messenger import send_message, CaptchaError
 from src.claude_personalize import personalize_message
 from src import telegram_notify as tg
+from src import email_notify as em
 
 load_dotenv()
 logging.basicConfig(
@@ -89,17 +90,17 @@ def is_blacklisted(text: str, blacklist: list[str]) -> bool:
 
 
 def is_too_old(listing: dict, max_hours: int) -> bool:
+    from datetime import datetime as dt, timedelta as td
     pub = listing.get("published_at")
     if not pub:
         return False
     if isinstance(pub, str):
         try:
-            from datetime import datetime
-            pub = datetime.fromisoformat(pub)
+            pub = dt.fromisoformat(pub)
         except Exception:
             return False
-    age = datetime.now() - pub
-    return age > timedelta(hours=max_hours)
+    age = dt.now() - pub
+    return age > td(hours=max_hours)
 
 
 # ── Core loop ─────────────────────────────────────────────────────────────────
@@ -139,11 +140,13 @@ async def process_listings(
             if store.is_seen(listing_id):
                 continue
 
-            store.mark_seen(listing_id, listing["url"], listing["title"])
+            title_display = listing["title"] or f"Listing #{listing_id}"
+            log.info(f"New listing: {title_display} — {listing['url']}")
+            store.mark_seen(listing_id, listing["url"], title_display)
 
             # Age filter
             if is_too_old(listing, limits["max_age_hours"]):
-                log.debug(f"Skipping old listing {listing_id}")
+                log.info(f"Skipping old listing (too old): {listing_id}")
                 continue
 
             # Blacklist on title
@@ -162,27 +165,27 @@ async def process_listings(
             since_last = time.time() - last_sent_time
             if last_sent_time and since_last < limits["min_between_s"]:
                 sleep_s = limits["min_between_s"] - since_last
-                log.debug(f"Waiting {sleep_s:.0f}s between sends")
+                log.info(f"Waiting {sleep_s:.0f}s between sends")
                 await asyncio.sleep(sleep_s)
 
-            # Fetch listing detail for description + recipient name
+            # Fetch listing detail (optional — hard 40s timeout, never block on failure)
+            detail = {"recipient_name": "", "description": "", "has_contact_form": True}
             try:
-                detail = await scrape_listing_detail(context, listing["url"])
+                detail = await asyncio.wait_for(
+                    scrape_listing_detail(context, listing["url"]),
+                    timeout=40,
+                )
+            except asyncio.TimeoutError:
+                log.warning(f"Detail fetch timed out for {listing_id} — proceeding without")
             except CaptchaException:
+                log.warning(f"CAPTCHA on detail page {listing_id} — proceeding without description")
                 tg.notify_captcha(listing["url"])
-                await asyncio.sleep(limits["captcha_pause_s"])
-                continue
             except Exception as e:
                 log.warning(f"Could not fetch detail for {listing_id}: {e}")
-                detail = {"recipient_name": "", "description": "", "has_contact_form": True}
 
             # Blacklist on description
             if is_blacklisted(detail["description"], blacklist):
                 log.info(f"Blacklisted (description): {listing['title']}")
-                continue
-
-            if not detail["has_contact_form"] and not dry_run:
-                log.info(f"No contact form found for {listing_id}, skipping")
                 continue
 
             # Personalize message
@@ -199,7 +202,13 @@ async def process_listings(
                 continue
 
             try:
-                success = await send_message(context, listing["url"], message, dry_run=False)
+                success = await asyncio.wait_for(
+                    send_message(context, listing["url"], message, dry_run=False),
+                    timeout=90,
+                )
+            except asyncio.TimeoutError:
+                log.error(f"send_message timed out for {listing_id} — skipping")
+                continue
             except CaptchaError:
                 tg.notify_captcha(listing["url"])
                 await asyncio.sleep(limits["captcha_pause_s"])
@@ -207,12 +216,12 @@ async def process_listings(
             except Exception as e:
                 tg.notify_error("send_message", str(e))
                 log.error(f"send_message exception: {e}")
-                await asyncio.sleep(limits["error_sleep_s"])
                 continue
 
             if success:
                 store.record_sent(listing_id, listing["url"], listing["title"])
                 tg.notify_applied(listing)
+                em.notify_applied(listing, message)
                 last_sent_time = time.time()
                 log.info(f"✓ Applied: {listing['title']}")
             else:

@@ -15,7 +15,7 @@ async function sendTelegram(text) {
     await axios.post(`${BASE}/bot${token}/sendMessage`, {
       chat_id: chatId,
       text,
-      parse_mode: "Markdown",
+      parse_mode: "HTML",
       disable_web_page_preview: false,
     });
   } catch (err) {

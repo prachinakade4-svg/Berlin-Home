@@ -1,47 +1,72 @@
 {
   "pollIntervalMinutes": 3,
-  "maxListingAgeHours": 6,
+  "center": { "lat": 52.5251, "lng": 13.3694 },
+  "radiusKm": 3,
   "blacklist": [
     "WBS",
+    "Wohnberechtigungsschein",
     "Studenten only",
     "nur Frauen 25",
     "Tauschwohnung",
-    "Nachmieter gesucht ab sofort"
-  ],
-  "districts": [
-    "Mitte",
-    "Kreuzberg",
-    "Friedrichshain",
-    "Prenzlauer Berg",
-    "Neukölln",
-    "Wedding",
-    "Moabit"
+    "Gewerbe",
+    "Büro",
+    "Laden",
+    "Lager",
+    "Halle",
+    "Anzeige ist nicht mehr aktuell",
+    "KEINE Besichtigung",
+    "Haustiere nicht erlaubt"
   ],
   "jobs": [
     {
       "name": "WG-Gesucht WG-Zimmer",
       "provider": "wggesucht",
-      "url": "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+      "url": "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?noDeact=1&min_rent=500&rent_range=500%3B1000&min_size=12"
     },
     {
       "name": "WG-Gesucht 1-Zimmer",
       "provider": "wggesucht",
-      "url": "https://www.wg-gesucht.de/1-zimmer-wohnungen-in-Berlin.8.1.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+      "url": "https://www.wg-gesucht.de/1-zimmer-wohnungen-in-Berlin.8.1.1.0.html?noDeact=1&min_rent=500&rent_range=500%3B1000&min_size=12"
     },
     {
-      "name": "Kleinanzeigen Wohnungen Berlin",
-      "provider": "kleinanzeigen",
-      "url": "https://www.kleinanzeigen.de/s-wohnung-mieten/berlin/anzeige:angebote/preis::800/k0l3331r25"
+      "name": "WG-Gesucht Zwischenmiete",
+      "provider": "wggesucht",
+      "url": "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?noDeact=1&filter_short_term=1&min_rent=500&rent_range=500%3B1000&min_size=12"
+    },
+    {
+      "name": "WG-Gesucht Untermiete",
+      "provider": "wggesucht",
+      "url": "https://www.wg-gesucht.de/untermiete-in-Berlin.8.2.1.0.html?noDeact=1&min_rent=500&rent_range=500%3B1000&min_size=12"
     },
     {
       "name": "ImmoScout24 Berlin",
       "provider": "immoscout",
-      "url": "https://www.immoscout24.de/wohnung-mieten/berlin/karte?priceto=800&numberofrooms=1.0-2.0&livingspace=12.0-"
+      "url": "https://www.immobilienscout24.de/Suche/de/berlin/berlin/wohnung-mieten?priceto=1000.0&pricefrom=500.0&numberofrooms=1.0-2.0&livingspace=12.0-&pagenumber=1"
+    },
+    {
+      "name": "ImmoScout24 Zwischenmiete",
+      "provider": "immoscout",
+      "url": "https://www.immobilienscout24.de/Suche/de/berlin/berlin/wohnung-mieten?priceto=1000.0&pricefrom=500.0&numberofrooms=1.0-2.0&livingspace=12.0-&entgegenEntgeltlicheUeberlassung=TEMPORARY&pagenumber=1"
+    },
+    {
+      "name": "Kleinanzeigen Berlin",
+      "provider": "kleinanzeigen",
+      "url": "https://www.kleinanzeigen.de/s-wohnung-mieten/berlin/anzeige:angebote/preis:500:1000/k0l3331r25"
+    },
+    {
+      "name": "Kleinanzeigen Untermiete",
+      "provider": "kleinanzeigen",
+      "url": "https://www.kleinanzeigen.de/s-untermiete-wg/berlin/anzeige:angebote/preis:500:1000/k0l3331"
     },
     {
       "name": "Immowelt Berlin",
       "provider": "immowelt",
-      "url": "https://www.immowelt.de/suche/berlin/wohnungen/mieten?rooms=1-2&priceto=800&livingspace=12-"
+      "url": "https://www.immowelt.de/suche/berlin/wohnungen/mieten?rooms=1-2&pricefrom=500&priceto=1000&livingspace=12-"
+    },
+    {
+      "name": "Immonet Berlin",
+      "provider": "immonet",
+      "url": "https://www.immonet.de/immobiliensuche/list.html?objecttype=1&listsize=27&topflags=0&pageoffset=1&sortby=19&city=109764&district=0&zipcode=&RadiusKm=0&equipments=0&priceto=1000&pricefrom=500&livingspacefrom=12&roomsfrom=1&roomsto=2"
     }
   ]
 }

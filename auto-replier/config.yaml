@@ -6,15 +6,18 @@ wg_gesucht:
   # Add district filter: &stadtteile[]=<id> once you identify Bezirk IDs.
   search_urls:
     - name: "WG-Zimmer Berlin"
-      url: "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+      url: "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?noDeact=1&min_rent=600&rent_range=600%3B800&min_size=12"
     - name: "1-Zimmer Berlin"
-      url: "https://www.wg-gesucht.de/1-zimmer-wohnungen-in-Berlin.8.1.1.0.html?offer_filter=1&city_id=8&sort_column=0&noDeact=1&dein=01.06.2026&ruf=400&rut=800&sin=12&wohnungsstatus=2"
+      url: "https://www.wg-gesucht.de/1-zimmer-wohnungen-in-Berlin.8.1.1.0.html?noDeact=1&min_rent=600&rent_range=600%3B800&min_size=12"
+    - name: "Zwischenmiete Berlin"
+      url: "https://www.wg-gesucht.de/wg-zimmer-in-Berlin.8.0.1.0.html?noDeact=1&filter_short_term=1&min_rent=600&rent_range=600%3B800&min_size=12"
 
 filters:
-  min_rent: 400
+  min_rent: 600
   max_rent: 800
   min_size_m2: 12
-  move_in_date: "2026-06-01"
+  move_in_earliest: "2026-05-15"
+  move_in_latest: "2026-06-05"
   # Allowed listing types
   types:
     - WG-Zimmer
@@ -23,18 +26,23 @@ filters:
   # Bezirke — used for optional district filtering in description
   districts:
     - Mitte
-    - Kreuzberg
-    - Friedrichshain
-    - Prenzlauer Berg
-    - Neukölln
-    - Wedding
     - Moabit
+    - Tiergarten
+    - Kreuzberg
+    - Prenzlauer Berg
+    - Friedrichshain
   blacklist_keywords:
     - "WBS"
     - "Studenten only"
     - "nur Frauen 25"
     - "Tauschwohnung"
-    - "Nachmieter gesucht ab sofort"
+    - "ab sofort bis"
+    - "nur bis April"
+    - "nur bis März"
+    - "Ende April"
+    - "Ende März"
+    - "bis 30. April"
+    - "bis 31. März"
 
 message:
   template_path: "/messages/message_bilingual.txt"

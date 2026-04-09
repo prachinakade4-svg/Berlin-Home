@@ -1,67 +1,100 @@
 /**
- * Immowelt scraper
+ * Immowelt scraper using Playwright.
  */
-const axios = require("axios");
-const cheerio = require("cheerio");
+const { chromium } = require("playwright");
 
-const HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-  "Accept-Language": "de-DE,de;q=0.9",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  Referer: "https://www.immowelt.de/",
-};
+let browser = null;
+
+async function getBrowser() {
+  if (!browser || !browser.isConnected()) {
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  }
+  return browser;
+}
 
 async function scrape(url) {
-  const resp = await axios.get(url, { headers: HEADERS, timeout: 15_000 });
-  const $ = cheerio.load(resp.data);
+  const b = await getBrowser();
+  const ctx = await b.newContext({
+    userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    locale: "de-DE",
+  });
+  const page = await ctx.newPage();
   const listings = [];
 
-  // Immowelt uses article or div cards, expose IDs in data-id or href
-  $("article[data-id], div[data-id], [class*='EstateItem']").each((_, el) => {
-    const card = $(el);
-    let id = card.attr("data-id");
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForTimeout(3000);
 
-    const linkEl = card.find("a[href*='/expose/']").first();
-    const href = linkEl.attr("href") || "";
-
-    if (!id) {
-      const m = href.match(/expose\/([A-Z0-9]+)/i);
-      id = m ? m[1] : null;
+    // Accept cookies
+    for (const sel of ["button:has-text('Alle akzeptieren')", "button:has-text('Zustimmen')", "#consentAcceptAll"]) {
+      try { await page.click(sel, { timeout: 2000 }); break; } catch (_) {}
     }
-    if (!id) return;
+    await page.waitForTimeout(1000);
 
-    const fullUrl = href.startsWith("http") ? href : `https://www.immowelt.de${href}`;
-    const title = card.find("h2, [class*='title'], [class*='Title']").first().text().trim();
-    const priceText = card.find("[class*='price'], [class*='Price']").first().text().trim();
-    const price = parsePrice(priceText);
-    const sizeText = card.find("[class*='area'], [class*='Area'], [class*='size']").first().text().trim();
-    const size = parseSize(sizeText);
-    const district = card.find("[class*='address'], [class*='Address'], [class*='location']").first().text().trim();
+    // Try __NEXT_DATA__ JSON
+    const nextDataText = await page.$eval("script#__NEXT_DATA__", (el) => el.textContent).catch(() => null);
+    if (nextDataText) {
+      try {
+        const parsed = JSON.parse(nextDataText);
+        const results =
+          parsed?.props?.pageProps?.searchResult?.estates ||
+          parsed?.props?.pageProps?.listings ||
+          [];
+        for (const item of results) {
+          const id = String(item.id || item.estateId || "");
+          if (!id) continue;
+          const href = item.url || `/expose/${id}`;
+          listings.push({
+            id,
+            url: href.startsWith("http") ? href : `https://www.immowelt.de${href}`,
+            title: item.title || item.headline || `Immowelt #${id}`,
+            price: item.prices?.rent?.value || item.price || null,
+            size: item.areas?.living?.value || null,
+            district: item.address?.city || "Berlin",
+            publishedAt: new Date().toISOString(),
+            description: "",
+          });
+        }
+      } catch (_) {}
+    }
 
-    listings.push({
-      id,
-      url: fullUrl,
-      title,
-      price,
-      size,
-      district,
-      publishedAt: new Date().toISOString(),
-      description: "",
-    });
-  });
+    // Fallback: scrape DOM cards
+    if (listings.length === 0) {
+      const items = await page.$$eval(
+        "[data-testid='estate-item'], [class*='EstateItem'], article",
+        (cards) =>
+          cards.map((card) => {
+            const link = card.querySelector("a[href*='/expose/']");
+            const href = link ? link.href : "";
+            const id = href.match(/expose\/([^/?]+)/)?.[1] || "";
+            const title = card.querySelector("h2, [class*='title']")?.innerText?.trim() || "";
+            const price = card.querySelector("[class*='price']")?.innerText?.trim() || "";
+            return { id, url: href, title, price };
+          })
+      );
+      for (const item of items) {
+        if (!item.id) continue;
+        const priceMatch = (item.price || "").match(/([\d.,]+)\s*€/);
+        listings.push({
+          id: item.id,
+          url: item.url,
+          title: item.title,
+          price: priceMatch ? parseFloat(priceMatch[1].replace(".", "").replace(",", ".")) : null,
+          size: null,
+          district: "Berlin",
+          publishedAt: new Date().toISOString(),
+          description: "",
+        });
+      }
+    }
 
+    console.log(`[immowelt] Found ${listings.length} listings`);
+  } catch (err) {
+    console.error(`[immowelt] Error: ${err.message}`);
+  } finally {
+    await ctx.close();
+  }
   return listings;
-}
-
-function parsePrice(text) {
-  const m = text.match(/(\d[\d.,]*)\s*€/);
-  return m ? parseFloat(m[1].replace(".", "").replace(",", ".")) : null;
-}
-
-function parseSize(text) {
-  const m = text.match(/(\d+)\s*m²/);
-  return m ? parseInt(m[1]) : null;
 }
 
 module.exports = { scrape };

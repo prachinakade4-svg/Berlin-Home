@@ -23,19 +23,54 @@ async def login(context: BrowserContext, email: str, password: str) -> bool:
     try:
         await page.goto(f"{BASE_URL}/", wait_until="domcontentloaded", timeout=30_000)
 
-        # Accept cookies if banner appears
-        try:
-            await page.click("button#cmpbntyestxt, button[data-cmp-ab='1']", timeout=5_000)
-        except Exception:
-            pass
-
-        # Navigate to login form
+        # Navigate to login form directly
         await page.goto(f"{BASE_URL}/einloggen-und-registrieren.html", wait_until="domcontentloaded", timeout=30_000)
+        await page.wait_for_timeout(2000)
 
-        # Fill credentials
-        await page.fill("input[name='login_email_username'], #login_email_username", email)
-        await page.fill("input[name='login_password'], #login_password", password)
-        await page.click("button[type='submit'], input[type='submit'], #login_submit")
+        # Accept GDPR/cookie consent (consentmanager.net CMP used by WG-Gesucht)
+        for selector in [
+            "a.cmpboxbtnyes",           # consentmanager "Akzeptieren" button
+            "span#cmpbntyestxt",        # consentmanager accept span
+            ".cmptxt_btn_yes",          # consentmanager accept link
+            "#accept_gdpr_policies_btn",
+            "#accept_mandatory_gdpr",
+            "button#cmpbntyestxt",
+            ".cmp-intro_acceptAll",
+            "button[aria-label*='Akzeptieren']",
+        ]:
+            try:
+                await page.click(selector, timeout=3_000)
+                log.debug(f"Clicked cookie consent: {selector}")
+                await page.wait_for_timeout(1500)
+                break
+            except Exception:
+                continue
+
+        # Fill and submit login form via JavaScript (bypasses visibility/tab restrictions)
+        filled = await page.evaluate(f"""
+            () => {{
+                const emailEl = document.querySelector('#login_email_username');
+                const passEl  = document.querySelector('#login_password');
+                const submitEl = document.querySelector('#login_submit');
+                if (!emailEl || !passEl || !submitEl) return false;
+                // Make the form section visible in case it is in a hidden tab
+                let el = emailEl;
+                while (el && el !== document.body) {{
+                    if (el.style.display === 'none') el.style.display = 'block';
+                    if (el.style.visibility === 'hidden') el.style.visibility = 'visible';
+                    el = el.parentElement;
+                }}
+                // Set values and trigger React/native events
+                const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                nativeInputValueSetter.call(emailEl, {repr(email)});
+                emailEl.dispatchEvent(new Event('input', {{bubbles: true}}));
+                nativeInputValueSetter.call(passEl, {repr(password)});
+                passEl.dispatchEvent(new Event('input', {{bubbles: true}}));
+                submitEl.click();
+                return true;
+            }}
+        """)
+        log.debug(f"JS form fill result: {filled}")
 
         await page.wait_for_load_state("domcontentloaded", timeout=15_000)
 
@@ -45,10 +80,29 @@ async def login(context: BrowserContext, email: str, password: str) -> bool:
             await page.close()
             return False
 
-        # Verify login success by checking for logout link or user avatar
-        logged_in = await page.query_selector("a[href*='ausloggen'], a[href*='logout'], .user-menu") is not None
+        # Wait for AJAX login to complete
+        await page.wait_for_timeout(3000)
+
+        # Verify login: WG-Gesucht fires ajax/sessions.php?action=login
+        # After success it redirects to 404 (for the login page) — that's actually a success indicator.
+        # Check by navigating to the home page and looking for user session.
+        await page.goto(f"{BASE_URL}/", wait_until="domcontentloaded", timeout=20_000)
+        await page.wait_for_timeout(2000)
+
+        current_url = page.url
+        logged_in = (
+            await page.query_selector("a[href*='ausloggen'], a[href*='logout'], .user-menu, #user_menu, [class*='user-nav'], [class*='logged-in']") is not None
+            or await page.query_selector("[href*='mein-wg-gesucht'], [href*='profil'], .profile-link") is not None
+        )
         if not logged_in:
-            log.error("Login failed — no logout link found after submit")
+            # Check cookies for session token
+            cookies = await context.cookies()
+            session_cookies = [c for c in cookies if "sess" in c["name"].lower() or "logged" in c["name"].lower() or "user" in c["name"].lower()]
+            logged_in = len(session_cookies) > 0
+            if session_cookies:
+                log.debug(f"Session cookies found: {[c['name'] for c in session_cookies]}")
+        if not logged_in:
+            log.error(f"Login failed — no session indicators found. URL: {current_url}")
         await page.close()
         return logged_in
 
@@ -176,9 +230,11 @@ async def scrape_listing_detail(context: BrowserContext, listing_url: str) -> di
         desc_el = await page.query_selector("#ad_description_text, .freitext, [id*='description']")
         description = (await desc_el.inner_text()).strip() if desc_el else ""
 
-        # Check contact form presence
+        # Check contact form or message button presence
         has_contact_form = await page.query_selector(
-            "textarea[name='message'], #message, .contact_form textarea"
+            "textarea[name='message'], #message, .contact_form textarea, "
+            "a[href*='nachricht'], a[href*='kontakt'], .btn_contact_landlord, "
+            "#send_message_button, [class*='contact'], [class*='nachricht']"
         ) is not None
 
         return {

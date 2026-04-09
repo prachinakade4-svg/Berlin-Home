@@ -1,89 +1,129 @@
 /**
- * ImmoScout24 scraper
- * ImmoScout serves a JSON payload inside a <script id="is24-search-results-expose"> tag
- * or as a __PRELOADED_STATE__ object. We extract from there.
+ * ImmoScout24 scraper — uses Playwright (real browser) to bypass 401 blocks.
  */
-const axios = require("axios");
-const cheerio = require("cheerio");
+const { chromium } = require("playwright");
 
-const HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-  "Accept-Language": "de-DE,de;q=0.9",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  Referer: "https://www.immoscout24.de/",
-};
+let browser = null;
+
+async function getBrowser() {
+  if (!browser || !browser.isConnected()) {
+    browser = await chromium.launch({
+      headless: true,
+      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+    });
+  }
+  return browser;
+}
 
 async function scrape(url) {
-  const resp = await axios.get(url, { headers: HEADERS, timeout: 15_000 });
-  const $ = cheerio.load(resp.data);
+  const b = await getBrowser();
+  const ctx = await b.newContext({
+    userAgent:
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    locale: "de-DE",
+  });
+  const page = await ctx.newPage();
   const listings = [];
 
-  // Try JSON embedded in page script
-  const scriptContent = $('script[type="application/ld+json"]').first().html();
-  if (scriptContent) {
-    try {
-      const data = JSON.parse(scriptContent);
-      const items = data["@graph"] || (Array.isArray(data) ? data : []);
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForTimeout(3000);
+
+    // Dismiss cookie consent
+    for (const sel of [
+      "button#usercentrics-button-accept-all",
+      "button[data-testid='uc-accept-all-button']",
+      "button:has-text('Alle akzeptieren')",
+      "button:has-text('Zustimmen')",
+    ]) {
+      try {
+        await page.click(sel, { timeout: 3000 });
+        await page.waitForTimeout(1000);
+        break;
+      } catch (_) {}
+    }
+
+    // Try JSON-LD first
+    const jsonLd = await page.$$eval(
+      'script[type="application/ld+json"]',
+      (els) =>
+        els.map((el) => {
+          try { return JSON.parse(el.textContent); } catch (_) { return null; }
+        }).filter(Boolean)
+    );
+
+    for (const data of jsonLd) {
+      const items = data["@graph"] || (Array.isArray(data) ? data : [data]);
       for (const item of items) {
-        if (item["@type"] === "Residence" || item.url) {
-          const id = extractIdFromUrl(item.url || "");
-          if (id) {
-            listings.push({
-              id,
-              url: item.url,
-              title: item.name || item.description || "",
-              price: item.offers?.price || null,
-              size: null,
-              district: item.address?.addressLocality || "",
-              publishedAt: new Date().toISOString(),
-              description: item.description || "",
-            });
-          }
-        }
+        const itemUrl = item.url || "";
+        const id = extractId(itemUrl);
+        if (!id) continue;
+        listings.push({
+          id,
+          url: itemUrl,
+          title: item.name || item.description || `ImmoScout #${id}`,
+          price: item.offers?.price ? parseFloat(item.offers.price) : null,
+          size: null,
+          district: item.address?.addressLocality || "Berlin",
+          publishedAt: new Date().toISOString(),
+          description: item.description || "",
+        });
       }
-      if (listings.length) return listings;
-    } catch (_) {}
+    }
+
+    // Fallback: parse listing cards
+    if (listings.length === 0) {
+      const cards = await page.$$("[data-id], article[class*='result'], [class*='result-list-entry']");
+      for (const card of cards) {
+        try {
+          const id =
+            (await card.getAttribute("data-id")) ||
+            (await card.$eval("a[href*='/expose/']", (a) => a.href.match(/\/(\d+)/)?.[1]).catch(() => null));
+          if (!id) continue;
+
+          const linkEl = await card.$("a[href*='/expose/']");
+          const href = linkEl ? await linkEl.getAttribute("href") : "";
+          const fullUrl = href?.startsWith("http") ? href : `https://www.immobilienscout24.de${href}`;
+
+          const titleEl = await card.$("h2, [data-qa='listing-title'], [class*='title']");
+          const title = titleEl ? (await titleEl.innerText()).trim() : `ImmoScout #${id}`;
+
+          const priceEl = await card.$("[data-qa='price'], [class*='price']");
+          const priceText = priceEl ? (await priceEl.innerText()).trim() : "";
+          const price = parsePrice(priceText);
+
+          listings.push({
+            id,
+            url: fullUrl,
+            title,
+            price,
+            size: null,
+            district: "Berlin",
+            publishedAt: new Date().toISOString(),
+            description: "",
+          });
+        } catch (_) {}
+      }
+    }
+
+    console.log(`[immoscout] Found ${listings.length} listings`);
+  } catch (err) {
+    console.error(`[immoscout] Error: ${err.message}`);
+  } finally {
+    await ctx.close();
   }
-
-  // Fallback: parse HTML cards
-  $('[data-item="result"], [class*="result-list-entry"]').each((_, el) => {
-    const card = $(el);
-    const id =
-      card.attr("data-id") ||
-      card.find("a[href*='/expose/']").first().attr("href")?.match(/\/(\d+)/)?.[1];
-    if (!id) return;
-
-    const href = card.find("a[href*='/expose/']").first().attr("href") || "";
-    const fullUrl = href.startsWith("http")
-      ? href
-      : `https://www.immoscout24.de${href}`;
-    const title = card.find("h2, [class*='listing-description'], [data-qa='listing-title']").first().text().trim();
-    const priceText = card.find("[class*='price'], [data-qa='price']").first().text().trim();
-    const price = parsePrice(priceText);
-    const sizeText = card.find("[class*='size'], [data-qa='area']").first().text().trim();
-    const size = parseSize(sizeText);
-    const district = card.find("[class*='address'], [data-qa='address']").first().text().trim();
-
-    listings.push({ id, url: fullUrl, title, price, size, district, publishedAt: new Date().toISOString(), description: "" });
-  });
 
   return listings;
 }
 
-function extractIdFromUrl(url) {
-  const m = url.match(/\/(\d{6,})/);
+function extractId(url) {
+  const m = (url || "").match(/\/(\d{6,})/);
   return m ? m[1] : null;
 }
 
 function parsePrice(text) {
-  const m = text.match(/(\d[\d.,]*)\s*€/);
+  const m = (text || "").match(/([\d.,]+)\s*€/);
   return m ? parseFloat(m[1].replace(".", "").replace(",", ".")) : null;
-}
-
-function parseSize(text) {
-  const m = text.match(/(\d+)\s*m²/);
-  return m ? parseInt(m[1]) : null;
 }
 
 module.exports = { scrape };

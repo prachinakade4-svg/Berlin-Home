@@ -1,67 +1,72 @@
 /**
- * Kleinanzeigen.de scraper (formerly eBay Kleinanzeigen)
+ * Kleinanzeigen.de scraper using Playwright (real browser).
  */
-const axios = require("axios");
-const cheerio = require("cheerio");
+const { chromium } = require("playwright");
 
-const HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-  "Accept-Language": "de-DE,de;q=0.9",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-};
+let browser = null;
+
+async function getBrowser() {
+  if (!browser || !browser.isConnected()) {
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  }
+  return browser;
+}
 
 async function scrape(url) {
-  const resp = await axios.get(url, { headers: HEADERS, timeout: 15_000 });
-  const $ = cheerio.load(resp.data);
+  const b = await getBrowser();
+  const ctx = await b.newContext({
+    userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    locale: "de-DE",
+  });
+  const page = await ctx.newPage();
   const listings = [];
 
-  // Kleinanzeigen uses article elements with data-adid
-  $("article[data-adid], li[data-adid]").each((_, el) => {
-    const card = $(el);
-    const id = card.attr("data-adid");
-    if (!id) return;
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForTimeout(2000);
 
-    const linkEl = card.find("a[href*='/s-anzeige/']").first();
-    const href = linkEl.attr("href") || "";
-    const fullUrl = href.startsWith("http") ? href : `https://www.kleinanzeigen.de${href}`;
-
-    const title = card.find(".cardbox-header h2, .text-module-begin, [class*='aditem-main--top']").first().text().trim();
-    const priceText = card.find(".aditem-main--middle--price, [class*='price']").first().text().trim();
-    const price = parsePrice(priceText);
-    const district = card.find(".aditem-main--top--left, [class*='location']").first().text().trim();
-
-    // Date text — Kleinanzeigen shows "Heute, 14:32" or "Gestern" etc.
-    const dateText = card.find(".aditem-main--top--right, [class*='date']").last().text().trim();
-    const publishedAt = parseKleinanzeigenDate(dateText);
-
-    listings.push({ id, url: fullUrl, title, price, size: null, district, publishedAt, description: "" });
-  });
-
-  return listings;
-}
-
-function parsePrice(text) {
-  const m = text.match(/(\d[\d.,]*)\s*€/);
-  return m ? parseFloat(m[1].replace(".", "").replace(",", ".")) : null;
-}
-
-function parseKleinanzeigenDate(text) {
-  const now = Date.now();
-  if (/Heute/i.test(text)) {
-    const timeMatch = text.match(/(\d{2}):(\d{2})/);
-    if (timeMatch) {
-      const d = new Date();
-      d.setHours(parseInt(timeMatch[1]), parseInt(timeMatch[2]), 0, 0);
-      return d.toISOString();
+    // Accept cookies
+    for (const sel of ["button#gdpr-banner-accept", "button:has-text('Akzeptieren')", "button:has-text('OK')"]) {
+      try { await page.click(sel, { timeout: 2000 }); break; } catch (_) {}
     }
-    return new Date(now).toISOString();
+
+    // Extract listing data from page
+    const items = await page.$$eval("article[data-adid]", (cards) =>
+      cards.map((card) => {
+        const id = card.getAttribute("data-adid");
+        const link = card.querySelector("a[href*='/s-anzeige/']");
+        const href = link ? link.href : "";
+        const title = (card.querySelector("h2, .text-module-begin a") || {}).innerText || "";
+        const priceEl = card.querySelector("[class*='price']");
+        const price = priceEl ? priceEl.innerText.trim() : "";
+        const locEl = card.querySelector("[class*='location'], .aditem-main--top--left");
+        const location = locEl ? locEl.innerText.trim() : "";
+        return { id, url: href, title: title.trim(), price, location };
+      })
+    );
+
+    for (const item of items) {
+      if (!item.id || !item.title) continue;
+      const priceMatch = (item.price || "").match(/([\d.,]+)\s*€/);
+      listings.push({
+        id: item.id,
+        url: item.url,
+        title: item.title.replace(/\s+/g, " "),
+        price: priceMatch ? parseFloat(priceMatch[1].replace(".", "").replace(",", ".")) : null,
+        size: null,
+        district: item.location,
+        publishedAt: new Date().toISOString(),
+        description: "",
+      });
+    }
+
+    console.log(`[kleinanzeigen] Found ${listings.length} listings`);
+  } catch (err) {
+    console.error(`[kleinanzeigen] Error: ${err.message}`);
+  } finally {
+    await ctx.close();
   }
-  if (/Gestern/i.test(text)) {
-    return new Date(now - 86_400_000).toISOString();
-  }
-  // Older — treat as potentially stale
-  return new Date(now - 2 * 86_400_000).toISOString();
+  return listings;
 }
 
 module.exports = { scrape };
